@@ -24,8 +24,8 @@ jobs:
           gradle-version: "8.13"
 
       - name: Extract Android project
-        run: |
-          unzip -o PaperFlow-v4-reader-compare.zip -d extracted
+        run: 
+          unzip -o PaperFlow-v5-build-fix.zip -d extracted
           cp -a extracted/PaperFlow/. .
           sed -i 's/2026.09.00/2025.10.01/' app/build.gradle.kts
 
