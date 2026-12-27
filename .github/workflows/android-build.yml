@@ -27,6 +27,7 @@ jobs:
         run: |
           unzip -o PaperFlow-cloud-build-starter.zip -d extracted
           cp -a extracted/PaperFlow/. .
+          sed -i 's/2026.09.00/2025.10.01/' app/build.gradle.kts
 
       - name: Install Android SDK
         uses: android-actions/setup-android@v3
