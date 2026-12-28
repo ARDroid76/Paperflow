@@ -5,17 +5,12 @@ on:
   push:
     branches: [main]
 
-permissions:
-  contents: write
-
 jobs:
   build:
     runs-on: ubuntu-latest
     steps:
       - name: Checkout repository
         uses: actions/checkout@v4
-        with:
-          token: ${{ secrets.GITHUB_TOKEN }}
 
       - name: Set up Java
         uses: actions/setup-java@v4
@@ -27,23 +22,6 @@ jobs:
         uses: gradle/actions/setup-gradle@v4
         with:
           gradle-version: "8.13"
-
-      - name: Extract Android project
-        run: |
-          unzip -o PaperFlow-v9-dashboard-reader.zip -d extracted
-          cp -a extracted/PaperFlow/. .
-          rm -rf extracted
-          sed -i 's/2026.09.00/2025.10.01/' app/build.gradle.kts
-
-      - name: Commit extracted Android source to main
-        run: |
-          git config user.name "github-actions[bot]"
-          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
-          git add -A
-          if ! git diff --cached --quiet; then
-            git commit -m "Unpack PaperFlow V9 Android source"
-            git push origin HEAD:main
-          fi
 
       - name: Install Android SDK
         uses: android-actions/setup-android@v3
