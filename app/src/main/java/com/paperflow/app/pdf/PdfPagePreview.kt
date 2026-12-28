@@ -174,8 +174,8 @@ private fun PdfPageItem(uri: Uri, pageIndex: Int, zoom: Float, highlights: List<
                 pageError != null -> Text(pageError!!, color = MaterialTheme.colorScheme.error, modifier = Modifier.padding(20.dp))
                 bitmap != null -> {
                     val transformState = rememberTransformableState { zoomChange, _, _ -> onZoomChange((zoom * zoomChange).coerceIn(1f, 4f)) }
-                    Box(Modifier.fillMaxWidth().aspectRatio(bitmap!!.width.toFloat() / bitmap!!.height.toFloat())) {
-                        Image(bitmap!!.asImageBitmap(), contentDescription = "PDF page ${pageIndex + 1}", modifier = Modifier.fillMaxSize().graphicsLayer(scaleX = zoom, scaleY = zoom).transformable(state = transformState, canPan = { false }))
+                    Box(Modifier.fillMaxWidth().aspectRatio(bitmap!!.width.toFloat() / bitmap!!.height.toFloat()).graphicsLayer(scaleX = zoom, scaleY = zoom).transformable(state = transformState, canPan = { false })) {
+                        Image(bitmap!!.asImageBitmap(), contentDescription = "PDF page ${pageIndex + 1}", modifier = Modifier.fillMaxSize())
                         Canvas(Modifier.fillMaxSize().then(if (highlightMode) Modifier.pointerInput(highlightMode, pageIndex) {
                             detectDragGestures(
                                 onDragStart = { dragStart = it; dragEnd = it },
