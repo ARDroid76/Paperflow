@@ -15,6 +15,7 @@ import androidx.compose.ui.unit.IntOffset
 import kotlin.math.roundToInt
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.text.style.TextAlign
@@ -178,17 +179,17 @@ fun CompareScreen(modifier: Modifier = Modifier, onBack: () -> Unit = {}) {
                 }
                 Spacer(Modifier.height(8.dp))
                 if (previewLayout == "Side by side") {
-                    Row(Modifier.fillMaxWidth().padding(vertical = 4.dp), verticalAlignment = Alignment.CenterVertically) {
-                        Text("Pinch to zoom · drag to move", style = MaterialTheme.typography.labelSmall, modifier = Modifier.weight(1f))
+                    Row(Modifier.fillMaxWidth().padding(vertical = 1.dp), verticalAlignment = Alignment.CenterVertically) {
+                        Text("Pinch to zoom · drag to pan", style = MaterialTheme.typography.labelSmall, modifier = Modifier.weight(1f), maxLines = 1)
                         Row(verticalAlignment = Alignment.CenterVertically) {
                             Text("Sync", style = MaterialTheme.typography.labelSmall)
                             Switch(checked = syncZoom, onCheckedChange = { syncZoom = it; sharedZoom = 1f; sharedPanX = 0f; sharedPanY = 0f })
                         }
-                        TextButton(onClick = { sharedZoom = 1f; sharedPanX = 0f; sharedPanY = 0f }) { Text("Reset") }
+                        TextButton(onClick = { sharedZoom = 1f; sharedPanX = 0f; sharedPanY = 0f }, contentPadding = PaddingValues(horizontal = 6.dp, vertical = 0.dp)) { Text("Reset") }
                     }
                     Row(Modifier.weight(1f).fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                         listOf("Original" to previewBitmaps.first, "Revised" to previewBitmaps.second).forEach { (label, bitmap) ->
-                            ElevatedCard(Modifier.weight(1f).fillMaxHeight()) {
+                            ElevatedCard(Modifier.weight(1f).fillMaxHeight(), colors = CardDefaults.elevatedCardColors(containerColor = Color.White, contentColor = Color.Black)) {
                                 Text(label, modifier = Modifier.padding(horizontal = 6.dp, vertical = 8.dp), fontWeight = FontWeight.SemiBold, style = MaterialTheme.typography.labelLarge)
                                 if (bitmap != null) {
                                     var localZoom by remember(label) { mutableFloatStateOf(1f) }
@@ -208,7 +209,7 @@ fun CompareScreen(modifier: Modifier = Modifier, onBack: () -> Unit = {}) {
                                     val scale = if (syncZoom) sharedZoom else localZoom
                                     val panX = if (syncZoom) sharedPanX else localPanX
                                     val panY = if (syncZoom) sharedPanY else localPanY
-                                    Box(Modifier.fillMaxWidth().weight(1f).clipToBounds().transformable(transformState)) {
+                                    Box(Modifier.fillMaxWidth().weight(1f).clipToBounds().transformable(transformState).padding(1.dp), contentAlignment = Alignment.TopCenter) {
                                         Image(bitmap.asImageBitmap(), contentDescription = "$label PDF page", contentScale = ContentScale.Fit,
                                             modifier = Modifier.fillMaxSize().graphicsLayer(scaleX = scale, scaleY = scale, translationX = panX, translationY = panY))
                                     }
@@ -216,7 +217,7 @@ fun CompareScreen(modifier: Modifier = Modifier, onBack: () -> Unit = {}) {
                             }
                         }
                     }
-                    Text("Page navigation is shared. Zoom can be synchronized or independent.", style = MaterialTheme.typography.bodySmall)
+                    
                 } else {
                     val bitmap = if (previewLayout == "Original") previewBitmaps.first else previewBitmaps.second
                     ElevatedCard(Modifier.weight(1f).fillMaxWidth()) {
