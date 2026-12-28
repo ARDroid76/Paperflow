@@ -431,7 +431,14 @@ private fun renderHighlightedPage(
             }
             val stripper = object : PDFTextStripper() {
                 override fun writeString(text: String, positions: MutableList<TextPosition>) {
-                    if (highlightNormalize(text) in targets && positions.isNotEmpty()) {
+                    val fragment = highlightNormalize(text)
+                    // PDFBox may split one visible row into several writeString fragments
+                    // (for example, the label and the Hb result value). Match fragments
+                    // contained within the changed line as well as complete-line matches.
+                    val belongsToChangedLine = fragment.length >= 2 && targets.any { target ->
+                        target == fragment || target.contains(fragment) || fragment.contains(target)
+                    }
+                    if (belongsToChangedLine && positions.isNotEmpty()) {
                         val left = positions.minOf { it.xDirAdj } * scale
                         val top = positions.minOf { it.yDirAdj } * scale
                         val right = positions.maxOf { it.xDirAdj + it.widthDirAdj } * scale
