@@ -30,22 +30,34 @@ class AnnotationStore(context: Context) {
         }.getOrDefault(emptyList())
     }
 
-    fun addNote(documentId: String, pageIndex: Int, text: String) {
-        val current = getForDocument(documentId)
-        val updated = current + AnnotationRecord(
+    fun addNote(documentId: String, pageIndex: Int, text: String): Boolean {
+        if (text.isBlank()) return false
+        return save(documentId, getForDocument(documentId) + AnnotationRecord(
             id = UUID.randomUUID().toString(), documentId = documentId,
-            pageIndex = pageIndex, kind = AnnotationKind.NOTE, text = text,
+            pageIndex = pageIndex, kind = AnnotationKind.NOTE, text = text.trim(),
             colorArgb = 0xFFFFE082, boundsJson = "{}"
-        )
+        ))
+    }
+
+    fun addHighlight(documentId: String, pageIndex: Int, boundsJson: String): Boolean {
+        if (boundsJson.isBlank()) return false
+        return save(documentId, getForDocument(documentId) + AnnotationRecord(
+            id = UUID.randomUUID().toString(), documentId = documentId,
+            pageIndex = pageIndex, kind = AnnotationKind.HIGHLIGHT, text = null,
+            colorArgb = 0x66FFEB3B, boundsJson = boundsJson
+        ))
+    }
+
+    private fun save(documentId: String, records: List<AnnotationRecord>): Boolean {
         val array = JSONArray()
-        updated.forEach { note ->
+        records.forEach { record ->
             array.put(JSONObject().apply {
-                put("id", note.id); put("pageIndex", note.pageIndex)
-                put("kind", note.kind.name); put("text", note.text ?: "")
-                put("colorArgb", note.colorArgb); put("boundsJson", note.boundsJson)
+                put("id", record.id); put("pageIndex", record.pageIndex)
+                put("kind", record.kind.name); put("text", record.text ?: "")
+                put("colorArgb", record.colorArgb); put("boundsJson", record.boundsJson)
             })
         }
-        prefs.edit().putString(key(documentId), array.toString()).apply()
+        return prefs.edit().putString(key(documentId), array.toString()).commit()
     }
 
     private fun key(documentId: String): String {
