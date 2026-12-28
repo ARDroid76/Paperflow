@@ -4,10 +4,13 @@ import android.graphics.Bitmap
 import android.graphics.pdf.PdfRenderer
 import android.net.Uri
 import android.os.ParcelFileDescriptor
+import androidx.activity.compose.BackHandler
+import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.gestures.rememberTransformableState
 import androidx.compose.foundation.gestures.transformable
+import androidx.compose.foundation.gestures.detectDragGestures
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
@@ -23,10 +26,14 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import com.paperflow.app.data.AnnotationStore
+import com.paperflow.app.data.AnnotationRecord
+import org.json.JSONObject
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
@@ -45,12 +52,14 @@ fun PdfPagePreview(uri: Uri, title: String, onBack: () -> Unit = {}) {
     var noteText by remember { mutableStateOf("") }
     var zoom by remember(uri) { mutableFloatStateOf(1f) }
     var showZoomControls by remember { mutableStateOf(true) }
+    var highlightMode by remember { mutableStateOf(false) }
     val initialPage = remember(uri) { prefs.getInt("page_${uri}", 0).coerceAtLeast(0) }
     val listState = rememberLazyListState(initialFirstVisibleItemIndex = initialPage)
     val scope = rememberCoroutineScope()
     val annotationStore = remember(context) { AnnotationStore(context) }
     var notes by remember(uri) { mutableStateOf(annotationStore.getForDocument(uri.toString())) }
     val currentPage = (listState.firstVisibleItemIndex + 1).coerceIn(1, pageCount.coerceAtLeast(1))
+    BackHandler { onBack() }
 
     LaunchedEffect(uri) {
         pageCount = withContext(Dispatchers.IO) {
@@ -64,7 +73,8 @@ fun PdfPagePreview(uri: Uri, title: String, onBack: () -> Unit = {}) {
 
     Column(Modifier.fillMaxSize().windowInsetsPadding(WindowInsets.systemBars).background(MaterialTheme.colorScheme.background)) {
         Row(Modifier.fillMaxWidth().background(MaterialTheme.colorScheme.surface).padding(horizontal = 4.dp, vertical = 2.dp), verticalAlignment = Alignment.CenterVertically) {
-            IconButton(onClick = onBack) { Icon(Icons.Default.ArrowBack, "Back") }
+            IconButton(onClick = onBack) { Icon(Icons.Default.ArrowBack, "Back to Home") }
+            IconButton(onClick = onBack) { Icon(Icons.Default.Home, "Home") }
             Column(Modifier.weight(1f)) {
                 Text(title, maxLines = 1, fontWeight = FontWeight.SemiBold, style = MaterialTheme.typography.titleSmall)
                 Text(if (pageCount == 0) "Loading PDF…" else "Page $currentPage of $pageCount", color = MaterialTheme.colorScheme.onSurfaceVariant, style = MaterialTheme.typography.labelSmall)
@@ -75,9 +85,12 @@ fun PdfPagePreview(uri: Uri, title: String, onBack: () -> Unit = {}) {
 
         Box(Modifier.weight(1f).fillMaxWidth()) {
             if (pageCount > 0) {
-                LazyColumn(state = listState, modifier = Modifier.fillMaxSize(), contentPadding = PaddingValues(horizontal = 5.dp, vertical = 8.dp), verticalArrangement = Arrangement.spacedBy(8.dp), userScrollEnabled = true) {
+                LazyColumn(state = listState, modifier = Modifier.fillMaxSize(), contentPadding = PaddingValues(horizontal = 5.dp, vertical = 8.dp), verticalArrangement = Arrangement.spacedBy(8.dp), userScrollEnabled = !highlightMode) {
                     items((0 until pageCount).toList(), key = { it }) { index ->
-                        PdfPageItem(uri = uri, pageIndex = index, zoom = zoom, onZoomChange = { zoom = it })
+                        val pageHighlights = notes.filter { it.pageIndex == index && it.kind.name == "HIGHLIGHT" }
+                        PdfPageItem(uri = uri, pageIndex = index, zoom = zoom, highlights = pageHighlights, highlightMode = highlightMode, onZoomChange = { zoom = it }, onHighlight = { bounds ->
+                            if (annotationStore.addHighlight(uri.toString(), index, bounds)) notes = annotationStore.getForDocument(uri.toString())
+                        })
                     }
                 }
             } else Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) { CircularProgressIndicator() }
@@ -95,7 +108,7 @@ fun PdfPagePreview(uri: Uri, title: String, onBack: () -> Unit = {}) {
             }
         }
 
-        val pageNotes = notes.filter { it.pageIndex == currentPage - 1 }
+        val pageNotes = notes.filter { it.pageIndex == currentPage - 1 && it.kind.name == "NOTE" }
         if (pageNotes.isNotEmpty()) {
             Column(Modifier.fillMaxWidth().background(MaterialTheme.colorScheme.secondaryContainer).padding(horizontal = 14.dp, vertical = 6.dp)) {
                 Text("NOTE ON THIS PAGE", style = MaterialTheme.typography.labelSmall, fontWeight = FontWeight.Bold)
@@ -104,7 +117,7 @@ fun PdfPagePreview(uri: Uri, title: String, onBack: () -> Unit = {}) {
         }
         NavigationBar(containerColor = MaterialTheme.colorScheme.surface, tonalElevation = 2.dp) {
             NavigationBarItem(selected = false, onClick = { showPagesSheet = true }, icon = { Icon(Icons.Default.GridView, null) }, label = { Text("Pages") })
-            NavigationBarItem(selected = false, onClick = { /* Highlight tool is planned for the next milestone. */ }, icon = { Icon(Icons.Default.Highlight, null) }, label = { Text("Highlight") })
+            NavigationBarItem(selected = highlightMode, onClick = { highlightMode = !highlightMode }, icon = { Icon(Icons.Default.Highlight, null) }, label = { Text(if (highlightMode) "Done" else "Highlight") })
             NavigationBarItem(selected = false, onClick = { showNoteDialog = true }, icon = { Icon(Icons.Default.NoteAdd, null) }, label = { Text("Note") })
             NavigationBarItem(selected = false, onClick = { showPageDialog = true; pageInput = currentPage.toString() }, icon = { Icon(Icons.Default.Bookmark, null) }, label = { Text("Go to") })
             NavigationBarItem(selected = false, onClick = { showZoomControls = !showZoomControls }, icon = { Icon(Icons.Default.MoreHoriz, null) }, label = { Text("More") })
@@ -137,10 +150,12 @@ fun PdfPagePreview(uri: Uri, title: String, onBack: () -> Unit = {}) {
 }
 
 @Composable
-private fun PdfPageItem(uri: Uri, pageIndex: Int, zoom: Float, onZoomChange: (Float) -> Unit) {
+private fun PdfPageItem(uri: Uri, pageIndex: Int, zoom: Float, highlights: List<AnnotationRecord>, highlightMode: Boolean, onZoomChange: (Float) -> Unit, onHighlight: (String) -> Unit) {
     val context = LocalContext.current
     var bitmap by remember(uri, pageIndex) { mutableStateOf<Bitmap?>(null) }
     var pageError by remember(uri, pageIndex) { mutableStateOf<String?>(null) }
+    var dragStart by remember(uri, pageIndex) { mutableStateOf<Offset?>(null) }
+    var dragEnd by remember(uri, pageIndex) { mutableStateOf<Offset?>(null) }
     LaunchedEffect(uri, pageIndex) {
         try {
             bitmap = withContext(Dispatchers.IO) {
@@ -159,7 +174,40 @@ private fun PdfPageItem(uri: Uri, pageIndex: Int, zoom: Float, onZoomChange: (Fl
                 pageError != null -> Text(pageError!!, color = MaterialTheme.colorScheme.error, modifier = Modifier.padding(20.dp))
                 bitmap != null -> {
                     val transformState = rememberTransformableState { zoomChange, _, _ -> onZoomChange((zoom * zoomChange).coerceIn(1f, 4f)) }
-                    Image(bitmap!!.asImageBitmap(), contentDescription = "PDF page ${pageIndex + 1}", modifier = Modifier.fillMaxWidth().aspectRatio(bitmap!!.width.toFloat() / bitmap!!.height.toFloat()).graphicsLayer(scaleX = zoom, scaleY = zoom).transformable(state = transformState, canPan = { false }))
+                    Box(Modifier.fillMaxWidth().aspectRatio(bitmap!!.width.toFloat() / bitmap!!.height.toFloat())) {
+                        Image(bitmap!!.asImageBitmap(), contentDescription = "PDF page ${pageIndex + 1}", modifier = Modifier.fillMaxSize().graphicsLayer(scaleX = zoom, scaleY = zoom).transformable(state = transformState, canPan = { false }))
+                        Canvas(Modifier.fillMaxSize().then(if (highlightMode) Modifier.pointerInput(highlightMode, pageIndex) {
+                            detectDragGestures(
+                                onDragStart = { dragStart = it; dragEnd = it },
+                                onDrag = { change, _ -> change.consume(); dragEnd = change.position },
+                                onDragEnd = {
+                                    val start = dragStart
+                                    val end = dragEnd
+                                    if (start != null && end != null) {
+                                        val left = minOf(start.x, end.x) / size.width
+                                        val top = minOf(start.y, end.y) / size.height
+                                        val right = maxOf(start.x, end.x) / size.width
+                                        val bottom = maxOf(start.y, end.y) / size.height
+                                        if (right - left > 0.008f && bottom - top > 0.004f) onHighlight(JSONObject().put("left", left).put("top", top).put("right", right).put("bottom", bottom).toString())
+                                    }
+                                    dragStart = null; dragEnd = null
+                                }
+                            )
+                        } else Modifier)) {
+                            highlights.forEach { record ->
+                                runCatching {
+                                    val rect = JSONObject(record.boundsJson)
+                                    val left = rect.optDouble("left").toFloat() * size.width
+                                    val top = rect.optDouble("top").toFloat() * size.height
+                                    val right = rect.optDouble("right").toFloat() * size.width
+                                    val bottom = rect.optDouble("bottom").toFloat() * size.height
+                                    drawRect(Color(record.colorArgb.toInt()), Offset(left, top), androidx.compose.ui.geometry.Size((right-left).coerceAtLeast(0f), (bottom-top).coerceAtLeast(0f)))
+                                }
+                            }
+                            val start = dragStart; val end = dragEnd
+                            if (highlightMode && start != null && end != null) drawRect(Color(0x66FFEB3B), Offset(minOf(start.x,end.x), minOf(start.y,end.y)), androidx.compose.ui.geometry.Size(kotlin.math.abs(end.x-start.x), kotlin.math.abs(end.y-start.y)))
+                        }
+                    }
                 }
                 else -> Box(Modifier.fillMaxWidth().height(320.dp), contentAlignment = Alignment.Center) { CircularProgressIndicator() }
             }
