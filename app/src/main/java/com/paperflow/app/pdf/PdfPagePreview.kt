@@ -74,8 +74,11 @@ fun PdfPagePreview(uri: Uri, title: String, onBack: () -> Unit = {}) {
 
     Column(Modifier.fillMaxSize().windowInsetsPadding(WindowInsets.systemBars).background(MaterialTheme.colorScheme.background)) {
         Row(Modifier.fillMaxWidth().background(MaterialTheme.colorScheme.surface).padding(horizontal = 4.dp, vertical = 2.dp), verticalAlignment = Alignment.CenterVertically) {
-            IconButton(onClick = onBack) { Icon(Icons.Default.ArrowBack, "Back to Home") }
-            IconButton(onClick = onBack) { Icon(Icons.Default.Home, "Home") }
+            TextButton(onClick = onBack, contentPadding = PaddingValues(horizontal = 8.dp, vertical = 4.dp)) {
+                Icon(Icons.Default.Home, contentDescription = null, modifier = Modifier.size(19.dp))
+                Spacer(Modifier.width(4.dp))
+                Text("Home", fontWeight = FontWeight.SemiBold)
+            }
             Column(Modifier.weight(1f)) {
                 Text(title, maxLines = 1, fontWeight = FontWeight.SemiBold, style = MaterialTheme.typography.titleSmall)
                 Text(if (pageCount == 0) "Loading PDF…" else "Page $currentPage of $pageCount", color = MaterialTheme.colorScheme.onSurfaceVariant, style = MaterialTheme.typography.labelSmall)
