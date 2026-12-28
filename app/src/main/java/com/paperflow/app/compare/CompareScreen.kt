@@ -60,6 +60,7 @@ fun CompareScreen(modifier: Modifier = Modifier, onBack: () -> Unit = {}) {
     var differences by remember { mutableStateOf<List<PageDifference>?>(null) }
     var error by remember { mutableStateOf<String?>(null) }
     var comparing by remember { mutableStateOf(false) }
+    var showDocumentControls by remember { mutableStateOf(true) }
     var compareView by remember { mutableStateOf("Differences") }
     var previewLayout by remember { mutableStateOf("Original") }
     var previewPage by remember { mutableIntStateOf(0) }
@@ -101,19 +102,19 @@ fun CompareScreen(modifier: Modifier = Modifier, onBack: () -> Unit = {}) {
             Text("Compare PDFs", style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold)
         }
         Column(Modifier.fillMaxSize().padding(horizontal = 16.dp, vertical = 4.dp)) {
-        Spacer(Modifier.height(2.dp))
+        if (differences == null || showDocumentControls) {
         Text("Compare two PDFs on this device.", color = MaterialTheme.colorScheme.onSurfaceVariant, style = MaterialTheme.typography.bodySmall)
-        Spacer(Modifier.height(10.dp))
+        Spacer(Modifier.height(8.dp))
         OutlinedButton(onClick = { firstPicker.launch(arrayOf("application/pdf")) }, modifier = Modifier.fillMaxWidth()) {
             Icon(Icons.Default.CompareArrows, null); Spacer(Modifier.width(8.dp)); Text("Choose first PDF")
         }
-        Text(firstName, style = MaterialTheme.typography.bodySmall, modifier = Modifier.padding(start = 4.dp, top = 4.dp))
-        Spacer(Modifier.height(8.dp))
+        Text(firstName, style = MaterialTheme.typography.bodySmall, modifier = Modifier.padding(start = 4.dp, top = 2.dp), maxLines = 1)
+        Spacer(Modifier.height(6.dp))
         OutlinedButton(onClick = { secondPicker.launch(arrayOf("application/pdf")) }, modifier = Modifier.fillMaxWidth()) {
             Icon(Icons.Default.CompareArrows, null); Spacer(Modifier.width(8.dp)); Text("Choose second PDF")
         }
-        Text(secondName, style = MaterialTheme.typography.bodySmall, modifier = Modifier.padding(start = 4.dp, top = 4.dp))
-        Spacer(Modifier.height(10.dp))
+        Text(secondName, style = MaterialTheme.typography.bodySmall, modifier = Modifier.padding(start = 4.dp, top = 2.dp), maxLines = 1)
+        Spacer(Modifier.height(8.dp))
         Button(
             onClick = {
                 val a = firstUri
@@ -125,6 +126,7 @@ fun CompareScreen(modifier: Modifier = Modifier, onBack: () -> Unit = {}) {
                     scope.launch {
                         try {
                             differences = withContext(Dispatchers.IO) { comparePdfs(context, a, b) }
+                            showDocumentControls = false
                         } catch (t: Throwable) {
                             error = t.message ?: "Unable to compare these PDFs."
                         } finally { comparing = false }
@@ -140,6 +142,12 @@ fun CompareScreen(modifier: Modifier = Modifier, onBack: () -> Unit = {}) {
             Text("Extracting PDF text locally…", style = MaterialTheme.typography.bodySmall)
         }
         error?.let { Text(it, color = MaterialTheme.colorScheme.error, modifier = Modifier.padding(top = 12.dp)) }
+        } else {
+            Row(Modifier.fillMaxWidth().padding(bottom = 4.dp), verticalAlignment = Alignment.CenterVertically) {
+                Text("$firstName  ↔  $secondName", style = MaterialTheme.typography.labelSmall, maxLines = 1, modifier = Modifier.weight(1f))
+                TextButton(onClick = { showDocumentControls = true }) { Text("Change PDFs") }
+            }
+        }
 
         differences?.let { results ->
             Spacer(Modifier.height(18.dp))
