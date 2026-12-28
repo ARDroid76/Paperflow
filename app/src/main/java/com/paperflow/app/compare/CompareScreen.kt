@@ -307,3 +307,34 @@ private fun safeSnippet(page: PageText?): String {
     if (page == null || !page.reliable) return "Text could not be read reliably on this page."
     return normalize(page.text).take(420).ifBlank { "No selectable text found on this page." }
 }
+
+private fun renderPair(context: android.content.Context, first: Uri, second: Uri, index: Int): Pair<Bitmap?, Bitmap?> {
+    fun render(uri: Uri): Bitmap? = runCatching {
+        context.contentResolver.openInputStream(uri)?.use { input ->
+            PDDocument.load(input).use { doc ->
+                if (index >= doc.numberOfPages) null else PDFRenderer(doc).renderImage(index, 0.7f)
+            }
+        }
+    }.getOrNull()
+    return render(first) to render(second)
+}
+
+private fun createChangeReport(firstName: String, secondName: String, changes: List<PageDifference>): ByteArray {
+    PDDocument().use { doc ->
+        var page = PDPage(PDRectangle.LETTER); doc.addPage(page)
+        var stream = PDPageContentStream(doc, page); var y = 740f
+        fun newPage() { stream.close(); page = PDPage(PDRectangle.LETTER); doc.addPage(page); stream = PDPageContentStream(doc, page); y = 740f }
+        fun line(value: String, size: Float = 10f) {
+            value.chunked(88).forEach { chunk ->
+                if (y < 55f) newPage()
+                stream.beginText(); stream.setFont(PDType1Font.HELVETICA, size); stream.newLineAtOffset(48f, y)
+                stream.showText(chunk.filter { it.code in 32..126 }); stream.endText(); y -= size + 6f
+            }
+        }
+        line("PaperFlow - PDF Change Report", 18f); y -= 8f
+        line("Original: " + firstName); line("Revised: " + secondName); line("Detected changes: " + changes.size); y -= 12f
+        changes.forEachIndexed { i, item -> line((i + 1).toString() + ". Page " + item.page + " - " + item.kind, 12f); line(item.excerpt); y -= 8f }
+        stream.close()
+        val out = java.io.ByteArrayOutputStream(); doc.save(out); return out.toByteArray()
+    }
+}
