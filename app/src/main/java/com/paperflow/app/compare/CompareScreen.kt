@@ -8,6 +8,7 @@ import androidx.compose.foundation.Image
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.ui.graphics.asImageBitmap
+import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.material.icons.filled.Download
 import androidx.compose.material.icons.filled.ChevronLeft
@@ -41,7 +42,7 @@ private data class PageDifference(val page: Int, val kind: String, val excerpt: 
 private data class DiffLine(val kind: String, val oldText: String = "", val newText: String = "", val context: String = "")
 
 @Composable
-fun CompareScreen(modifier: Modifier = Modifier) {
+fun CompareScreen(modifier: Modifier = Modifier, onBack: () -> Unit = {}) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
     var firstUri by remember { mutableStateOf<Uri?>(null) }
@@ -52,6 +53,7 @@ fun CompareScreen(modifier: Modifier = Modifier) {
     var error by remember { mutableStateOf<String?>(null) }
     var comparing by remember { mutableStateOf(false) }
     var compareView by remember { mutableStateOf("Differences") }
+    var previewLayout by remember { mutableStateOf("Original") }
     var previewPage by remember { mutableIntStateOf(0) }
     var previewBitmaps by remember { mutableStateOf<Pair<Bitmap?, Bitmap?>>(null to null) }
     val reportLauncher = rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("application/pdf")) { uri ->
@@ -81,9 +83,13 @@ fun CompareScreen(modifier: Modifier = Modifier) {
         }
     }
 
-    Column(modifier.fillMaxSize().padding(horizontal = 18.dp, vertical = 14.dp)) {
-        Text("Compare PDFs", style = MaterialTheme.typography.headlineSmall, fontWeight = FontWeight.Bold)
-        Spacer(Modifier.height(6.dp))
+    Column(modifier.fillMaxSize()) {
+        Row(Modifier.fillMaxWidth().padding(start = 4.dp, end = 16.dp, top = 4.dp, bottom = 8.dp), verticalAlignment = Alignment.CenterVertically) {
+            IconButton(onClick = onBack) { Icon(Icons.Default.ChevronLeft, contentDescription = "Back to Home") }
+            Text("Compare PDFs", style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold)
+        }
+        Column(Modifier.fillMaxSize().padding(horizontal = 16.dp, vertical = 4.dp)) {
+        Spacer(Modifier.height(2.dp))
         Text("Compare the selectable text in two PDFs. Processing stays on this device.", color = MaterialTheme.colorScheme.onSurfaceVariant)
         Spacer(Modifier.height(18.dp))
         OutlinedButton(onClick = { firstPicker.launch(arrayOf("application/pdf")) }, modifier = Modifier.fillMaxWidth()) {
@@ -145,16 +151,32 @@ fun CompareScreen(modifier: Modifier = Modifier) {
                     Text("Page " + (previewPage + 1), modifier = Modifier.weight(1f), textAlign = TextAlign.Center)
                     IconButton(onClick = { previewPage = (previewPage + 1).coerceAtMost(maxPage) }, enabled = previewPage < maxPage) { Icon(Icons.Default.ChevronRight, "Next page") }
                 }
-                Row(Modifier.weight(1f).fillMaxWidth().horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    listOf("Original" to previewBitmaps.first, "Revised" to previewBitmaps.second).forEach { (label, bitmap) ->
-                        ElevatedCard(Modifier.width(250.dp).fillMaxHeight()) {
-                            Text(label, modifier = Modifier.padding(8.dp), fontWeight = FontWeight.SemiBold)
-                            if (bitmap != null) Image(bitmap.asImageBitmap(), contentDescription = label, modifier = Modifier.fillMaxWidth().weight(1f))
-                            else Box(Modifier.fillMaxWidth().weight(1f), contentAlignment = Alignment.Center) { Text("Page unavailable") }
-                        }
+                SingleChoiceSegmentedButtonRow(Modifier.fillMaxWidth()) {
+                    listOf("Original", "Revised", "Side by side").forEachIndexed { index, label ->
+                        SegmentedButton(selected = previewLayout == label, onClick = { previewLayout = label }, shape = SegmentedButtonDefaults.itemShape(index, 3)) { Text(label, maxLines = 1) }
                     }
                 }
-                Text("Swipe horizontally to view both documents. Page navigation stays synchronized.", style = MaterialTheme.typography.bodySmall)
+                Spacer(Modifier.height(8.dp))
+                if (previewLayout == "Side by side") {
+                    Row(Modifier.weight(1f).fillMaxWidth().horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        listOf("Original" to previewBitmaps.first, "Revised" to previewBitmaps.second).forEach { (label, bitmap) ->
+                            ElevatedCard(Modifier.width(250.dp).fillMaxHeight()) {
+                                Text(label, modifier = Modifier.padding(8.dp), fontWeight = FontWeight.SemiBold)
+                                if (bitmap != null) Image(bitmap.asImageBitmap(), contentDescription = label, contentScale = ContentScale.Fit, modifier = Modifier.fillMaxWidth().weight(1f))
+                                else Box(Modifier.fillMaxWidth().weight(1f), contentAlignment = Alignment.Center) { Text("Page unavailable") }
+                            }
+                        }
+                    }
+                    Text("Page navigation is shared between both documents.", style = MaterialTheme.typography.bodySmall)
+                } else {
+                    val bitmap = if (previewLayout == "Original") previewBitmaps.first else previewBitmaps.second
+                    ElevatedCard(Modifier.weight(1f).fillMaxWidth()) {
+                        Text(if (previewLayout == "Original") "Original document" else "Revised document", modifier = Modifier.padding(10.dp), fontWeight = FontWeight.SemiBold)
+                        if (bitmap != null) Image(bitmap.asImageBitmap(), contentDescription = "$previewLayout PDF page", contentScale = ContentScale.Fit, modifier = Modifier.fillMaxWidth().weight(1f).padding(horizontal = 6.dp, vertical = 4.dp))
+                        else Box(Modifier.fillMaxWidth().weight(1f), contentAlignment = Alignment.Center) { Text("Page unavailable") }
+                    }
+                    Text("Switch between Original and Revised for a larger, easier-to-read page.", style = MaterialTheme.typography.bodySmall)
+                }
             } else {
             if (results.any { it.kind == "TEXT EXTRACTION UNRELIABLE" }) {
                 Text("Some pages could not be read reliably as text. They may be scanned or use unsupported font encoding. Those pages are flagged for visual review.", color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodySmall)
@@ -187,6 +209,7 @@ fun CompareScreen(modifier: Modifier = Modifier) {
                 Text("Select two PDF files to see page-by-page text changes.", color = MaterialTheme.colorScheme.onSurfaceVariant)
             }
             Spacer(Modifier.weight(1f))
+        }
         }
     }
 }
