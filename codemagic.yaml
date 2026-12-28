@@ -1,0 +1,19 @@
+workflows:
+  paperflow-android-debug:
+    name: PaperFlow Android debug APK
+    max_build_duration: 45
+    instance_type: linux_x2
+    environment:
+      java: 17
+    scripts:
+      - name: Verify build tools
+        script: |
+          java -version
+          gradle --version
+          echo "sdk.dir=$ANDROID_SDK_ROOT" > local.properties
+      - name: Build installable debug APK
+        script: |
+          gradle --no-daemon clean assembleDebug
+    artifacts:
+      - app/build/outputs/apk/debug/*.apk
+      - app/build/outputs/apk/debug/output-metadata.json

@@ -1,0 +1,253 @@
+package com.paperflow.app.compare
+
+import android.net.Uri
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.items
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.CompareArrows
+import androidx.compose.material3.*
+import androidx.compose.runtime.*
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.unit.dp
+import com.tom_roush.pdfbox.android.PDFBoxResourceLoader
+import com.tom_roush.pdfbox.pdmodel.PDDocument
+import com.tom_roush.pdfbox.text.PDFTextStripper
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
+
+private data class PageText(val number: Int, val text: String, val reliable: Boolean)
+private data class PageDifference(val page: Int, val kind: String, val excerpt: String)
+private data class DiffLine(val kind: String, val oldText: String = "", val newText: String = "", val context: String = "")
+
+@Composable
+fun CompareScreen(modifier: Modifier = Modifier) {
+    val context = LocalContext.current
+    val scope = rememberCoroutineScope()
+    var firstUri by remember { mutableStateOf<Uri?>(null) }
+    var secondUri by remember { mutableStateOf<Uri?>(null) }
+    var firstName by remember { mutableStateOf("No first PDF selected") }
+    var secondName by remember { mutableStateOf("No second PDF selected") }
+    var differences by remember { mutableStateOf<List<PageDifference>?>(null) }
+    var error by remember { mutableStateOf<String?>(null) }
+    var comparing by remember { mutableStateOf(false) }
+
+    val firstPicker = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
+        if (uri != null) {
+            firstUri = uri
+            firstName = uri.lastPathSegment?.substringAfterLast('/') ?: "First PDF"
+            differences = null
+            runCatching { context.contentResolver.takePersistableUriPermission(uri, android.content.Intent.FLAG_GRANT_READ_URI_PERMISSION) }
+        }
+    }
+    val secondPicker = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
+        if (uri != null) {
+            secondUri = uri
+            secondName = uri.lastPathSegment?.substringAfterLast('/') ?: "Second PDF"
+            differences = null
+            runCatching { context.contentResolver.takePersistableUriPermission(uri, android.content.Intent.FLAG_GRANT_READ_URI_PERMISSION) }
+        }
+    }
+
+    Column(modifier.fillMaxSize().padding(horizontal = 18.dp, vertical = 14.dp)) {
+        Text("Compare PDFs", style = MaterialTheme.typography.headlineSmall, fontWeight = FontWeight.Bold)
+        Spacer(Modifier.height(6.dp))
+        Text("Compare the selectable text in two PDFs. Processing stays on this device.", color = MaterialTheme.colorScheme.onSurfaceVariant)
+        Spacer(Modifier.height(18.dp))
+        OutlinedButton(onClick = { firstPicker.launch(arrayOf("application/pdf")) }, modifier = Modifier.fillMaxWidth()) {
+            Icon(Icons.Default.CompareArrows, null); Spacer(Modifier.width(8.dp)); Text("Choose first PDF")
+        }
+        Text(firstName, style = MaterialTheme.typography.bodySmall, modifier = Modifier.padding(start = 4.dp, top = 4.dp))
+        Spacer(Modifier.height(12.dp))
+        OutlinedButton(onClick = { secondPicker.launch(arrayOf("application/pdf")) }, modifier = Modifier.fillMaxWidth()) {
+            Icon(Icons.Default.CompareArrows, null); Spacer(Modifier.width(8.dp)); Text("Choose second PDF")
+        }
+        Text(secondName, style = MaterialTheme.typography.bodySmall, modifier = Modifier.padding(start = 4.dp, top = 4.dp))
+        Spacer(Modifier.height(16.dp))
+        Button(
+            onClick = {
+                val a = firstUri
+                val b = secondUri
+                if (a != null && b != null) {
+                    comparing = true
+                    error = null
+                    differences = null
+                    scope.launch {
+                        try {
+                            differences = withContext(Dispatchers.IO) { comparePdfs(context, a, b) }
+                        } catch (t: Throwable) {
+                            error = t.message ?: "Unable to compare these PDFs."
+                        } finally { comparing = false }
+                    }
+                }
+            },
+            enabled = firstUri != null && secondUri != null && !comparing,
+            modifier = Modifier.fillMaxWidth()
+        ) { Text(if (comparing) "Comparing…" else "Compare documents") }
+
+        if (comparing) {
+            LinearProgressIndicator(Modifier.fillMaxWidth().padding(top = 12.dp))
+            Text("Extracting PDF text locally…", style = MaterialTheme.typography.bodySmall)
+        }
+        error?.let { Text(it, color = MaterialTheme.colorScheme.error, modifier = Modifier.padding(top = 12.dp)) }
+
+        differences?.let { results ->
+            Spacer(Modifier.height(18.dp))
+            val changedPages = results.map { it.page }.distinct().size
+            Text(if (results.isEmpty()) "No text differences found" else "$changedPages page${if (changedPages == 1) "" else "s"} with changes · ${results.size} change${if (results.size == 1) "" else "s"}", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
+            if (results.any { it.kind == "TEXT EXTRACTION UNRELIABLE" }) {
+                Text("Some pages could not be read reliably as text. They may be scanned or use unsupported font encoding. Those pages are flagged for visual review.", color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodySmall)
+            }
+            if (results.isEmpty()) {
+                Text("The extracted text is the same in both PDFs.", color = MaterialTheme.colorScheme.onSurfaceVariant)
+            } else {
+                Text("Green = added in the second PDF. Red = removed from the first PDF. Original PDFs are not changed.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                LazyColumn(Modifier.weight(1f).fillMaxWidth().padding(top = 8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    items(results) { item ->
+                        ElevatedCard(Modifier.fillMaxWidth()) {
+                            Column(Modifier.padding(14.dp)) {
+                                val changeColor = when {
+                                    item.kind.startsWith("ADDED") -> MaterialTheme.colorScheme.tertiary
+                                    item.kind.startsWith("REMOVED") -> MaterialTheme.colorScheme.error
+                                    else -> MaterialTheme.colorScheme.primary
+                                }
+                                Text("Page ${item.page} · ${item.kind}", fontWeight = FontWeight.SemiBold, color = changeColor)
+                                Text(item.excerpt, style = MaterialTheme.typography.bodySmall)
+                            }
+                        }
+                    }
+                }
+            }
+        }
+        if (firstUri == null && secondUri == null) {
+            Spacer(Modifier.weight(1f))
+            Box(Modifier.fillMaxWidth(), contentAlignment = Alignment.Center) {
+                Text("Select two PDF files to see page-by-page text changes.", color = MaterialTheme.colorScheme.onSurfaceVariant)
+            }
+            Spacer(Modifier.weight(1f))
+        }
+    }
+}
+
+private fun comparePdfs(context: android.content.Context, first: Uri, second: Uri): List<PageDifference> {
+    PDFBoxResourceLoader.init(context)
+    val left = extractPages(context, first)
+    val right = extractPages(context, second)
+    val maxPages = maxOf(left.size, right.size)
+    val results = mutableListOf<PageDifference>()
+    for (index in 0 until maxPages) {
+        val leftPage = left.getOrNull(index)
+        val rightPage = right.getOrNull(index)
+        when {
+            leftPage == null -> results += PageDifference(index + 1, "ADDED PAGE IN SECOND", safeSnippet(rightPage))
+            rightPage == null -> results += PageDifference(index + 1, "PAGE REMOVED FROM SECOND", safeSnippet(leftPage))
+            !leftPage.reliable || !rightPage.reliable ->
+                results += PageDifference(index + 1, "TEXT EXTRACTION UNRELIABLE", "Text could not be read reliably from one or both versions. Visual review is needed.")
+            else -> results += diffPage(index + 1, leftPage.text, rightPage.text)
+        }
+    }
+    return results
+}
+
+private fun diffPage(page: Int, oldText: String, newText: String): List<PageDifference> {
+    val oldLines = comparisonLines(oldText)
+    val newLines = comparisonLines(newText)
+    if (oldLines == newLines) return emptyList()
+
+    // LCS gives stable, ordered additions and removals without treating the whole page as one change.
+    // Cap the input to keep memory use predictable on large PDFs.
+    if (oldLines.size > 1400 || newLines.size > 1400) {
+        return listOf(PageDifference(page, "PAGE MODIFIED", "This page contains many text lines. Open both pages to review the full content."))
+    }
+    val lcs = Array(oldLines.size + 1) { IntArray(newLines.size + 1) }
+    for (i in oldLines.size - 1 downTo 0) {
+        for (j in newLines.size - 1 downTo 0) {
+            lcs[i][j] = if (oldLines[i] == newLines[j]) 1 + lcs[i + 1][j + 1]
+                else maxOf(lcs[i + 1][j], lcs[i][j + 1])
+        }
+    }
+    val edits = mutableListOf<DiffLine>()
+    var i = 0
+    var j = 0
+    while (i < oldLines.size || j < newLines.size) {
+        when {
+            i < oldLines.size && j < newLines.size && oldLines[i] == newLines[j] -> { edits += DiffLine("SAME"); i++; j++ }
+            j < newLines.size && (i == oldLines.size || lcs[i][j + 1] >= lcs[i + 1][j]) -> {
+                edits += DiffLine("ADDED", newText = newLines[j], context = newLines.getOrNull(j - 1).orEmpty()); j++
+            }
+            i < oldLines.size -> { edits += DiffLine("REMOVED", oldText = oldLines[i], context = oldLines.getOrNull(i - 1).orEmpty()); i++ }
+        }
+    }
+
+    // Pair adjacent removals/additions as modifications, leaving true insertions/deletions explicit.
+    val output = mutableListOf<PageDifference>()
+    var k = 0
+    while (k < edits.size) {
+        if (edits[k].kind == "SAME") { k++; continue }
+        val block = mutableListOf<DiffLine>()
+        while (k < edits.size && edits[k].kind != "SAME") { block += edits[k]; k++ }
+        val removed = block.filter { it.kind == "REMOVED" }
+        val added = block.filter { it.kind == "ADDED" }
+        val paired = minOf(removed.size, added.size)
+        for (n in 0 until paired) {
+            val context = removed[n].context.ifBlank { added[n].context }
+            output += PageDifference(page, "MODIFIED", (if (context.isNotBlank()) "$context\n" else "") + "Before: ${removed[n].oldText}\nAfter: ${added[n].newText}")
+        }
+        for (n in paired until removed.size) output += PageDifference(page, "REMOVED FROM FIRST", removed[n].oldText)
+        for (n in paired until added.size) output += PageDifference(page, "ADDED IN SECOND", added[n].newText)
+    }
+    return output
+}
+
+private fun comparisonLines(value: String): List<String> {
+    val cleaned = value.lines()
+        .map { it.replace(Regex("\\s+"), " ").trim() }
+        .filter { it.isNotBlank() }
+        // These are QR/barcode payloads, not report content; they change on every generated copy.
+        .filterNot { it.matches(Regex("[A-Fa-f0-9]{24,}")) }
+    // Some PDF generators store the same visible line more than once; suppress only adjacent duplicates.
+    return cleaned.fold(mutableListOf<String>()) { acc, line ->
+        if (acc.lastOrNull() != line) acc += line
+        acc
+    }
+}
+
+private fun extractPages(context: android.content.Context, uri: Uri): List<PageText> {
+    val input = context.contentResolver.openInputStream(uri) ?: error("Could not open selected PDF.")
+    input.use { stream ->
+        PDDocument.load(stream).use { document ->
+            val stripper = PDFTextStripper()
+            return (1..document.numberOfPages).map { page ->
+                stripper.startPage = page
+                stripper.endPage = page
+                val extracted = stripper.getText(document)
+                PageText(page, extracted, isReliableExtractedText(extracted))
+            }
+        }
+    }
+}
+
+private fun isReliableExtractedText(value: String): Boolean {
+    if (value.isBlank()) return false
+    val visible = value.count { !it.isISOControl() || it.isWhitespace() }
+    val suspicious = value.count { it == '\uFFFD' || it in '\uE000'..'\uF8FF' || (it.isISOControl() && !it.isWhitespace()) }
+    val useful = value.count { it.isLetterOrDigit() }
+    val visibleRatio = visible.toFloat() / value.length.coerceAtLeast(1)
+    val usefulRatio = useful.toFloat() / value.length.coerceAtLeast(1)
+    return suspicious == 0 && visibleRatio > 0.96f && usefulRatio > 0.12f
+}
+
+private fun normalize(value: String): String =
+    value.filter { !it.isISOControl() || it.isWhitespace() }
+        .replace(Regex("\\s+"), " ").trim()
+
+private fun safeSnippet(page: PageText?): String {
+    if (page == null || !page.reliable) return "Text could not be read reliably on this page."
+    return normalize(page.text).take(420).ifBlank { "No selectable text found on this page." }
+}
