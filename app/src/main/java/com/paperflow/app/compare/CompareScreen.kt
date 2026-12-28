@@ -5,6 +5,14 @@ import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import android.graphics.Bitmap
 import androidx.compose.foundation.Image
+import androidx.compose.foundation.gestures.rememberTransformableState
+import androidx.compose.foundation.gestures.transformable
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.draw.clipToBounds
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.ui.unit.IntOffset
+import kotlin.math.roundToInt
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.ui.graphics.asImageBitmap
@@ -56,6 +64,10 @@ fun CompareScreen(modifier: Modifier = Modifier, onBack: () -> Unit = {}) {
     var previewLayout by remember { mutableStateOf("Original") }
     var previewPage by remember { mutableIntStateOf(0) }
     var previewBitmaps by remember { mutableStateOf<Pair<Bitmap?, Bitmap?>>(null to null) }
+    var syncZoom by remember { mutableStateOf(true) }
+    var sharedZoom by remember { mutableFloatStateOf(1f) }
+    var sharedPanX by remember { mutableFloatStateOf(0f) }
+    var sharedPanY by remember { mutableFloatStateOf(0f) }
     val reportLauncher = rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("application/pdf")) { uri ->
         if (uri != null) scope.launch {
             runCatching {
@@ -83,25 +95,25 @@ fun CompareScreen(modifier: Modifier = Modifier, onBack: () -> Unit = {}) {
         }
     }
 
-    Column(modifier.fillMaxSize()) {
+    Column(modifier.fillMaxSize().windowInsetsPadding(WindowInsets.statusBars)) {
         Row(Modifier.fillMaxWidth().padding(start = 4.dp, end = 16.dp, top = 4.dp, bottom = 8.dp), verticalAlignment = Alignment.CenterVertically) {
             IconButton(onClick = onBack) { Icon(Icons.Default.ChevronLeft, contentDescription = "Back to Home") }
             Text("Compare PDFs", style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold)
         }
         Column(Modifier.fillMaxSize().padding(horizontal = 16.dp, vertical = 4.dp)) {
         Spacer(Modifier.height(2.dp))
-        Text("Compare the selectable text in two PDFs. Processing stays on this device.", color = MaterialTheme.colorScheme.onSurfaceVariant)
-        Spacer(Modifier.height(18.dp))
+        Text("Compare two PDFs on this device.", color = MaterialTheme.colorScheme.onSurfaceVariant, style = MaterialTheme.typography.bodySmall)
+        Spacer(Modifier.height(10.dp))
         OutlinedButton(onClick = { firstPicker.launch(arrayOf("application/pdf")) }, modifier = Modifier.fillMaxWidth()) {
             Icon(Icons.Default.CompareArrows, null); Spacer(Modifier.width(8.dp)); Text("Choose first PDF")
         }
         Text(firstName, style = MaterialTheme.typography.bodySmall, modifier = Modifier.padding(start = 4.dp, top = 4.dp))
-        Spacer(Modifier.height(12.dp))
+        Spacer(Modifier.height(8.dp))
         OutlinedButton(onClick = { secondPicker.launch(arrayOf("application/pdf")) }, modifier = Modifier.fillMaxWidth()) {
             Icon(Icons.Default.CompareArrows, null); Spacer(Modifier.width(8.dp)); Text("Choose second PDF")
         }
         Text(secondName, style = MaterialTheme.typography.bodySmall, modifier = Modifier.padding(start = 4.dp, top = 4.dp))
-        Spacer(Modifier.height(16.dp))
+        Spacer(Modifier.height(10.dp))
         Button(
             onClick = {
                 val a = firstUri
@@ -158,16 +170,45 @@ fun CompareScreen(modifier: Modifier = Modifier, onBack: () -> Unit = {}) {
                 }
                 Spacer(Modifier.height(8.dp))
                 if (previewLayout == "Side by side") {
-                    Row(Modifier.weight(1f).fillMaxWidth().horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Row(Modifier.fillMaxWidth().padding(vertical = 4.dp), verticalAlignment = Alignment.CenterVertically) {
+                        Text("Pinch to zoom · drag to move", style = MaterialTheme.typography.labelSmall, modifier = Modifier.weight(1f))
+                        Row(verticalAlignment = Alignment.CenterVertically) {
+                            Text("Sync", style = MaterialTheme.typography.labelSmall)
+                            Switch(checked = syncZoom, onCheckedChange = { syncZoom = it; sharedZoom = 1f; sharedPanX = 0f; sharedPanY = 0f })
+                        }
+                        TextButton(onClick = { sharedZoom = 1f; sharedPanX = 0f; sharedPanY = 0f }) { Text("Reset") }
+                    }
+                    Row(Modifier.weight(1f).fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                         listOf("Original" to previewBitmaps.first, "Revised" to previewBitmaps.second).forEach { (label, bitmap) ->
-                            ElevatedCard(Modifier.width(250.dp).fillMaxHeight()) {
-                                Text(label, modifier = Modifier.padding(8.dp), fontWeight = FontWeight.SemiBold)
-                                if (bitmap != null) Image(bitmap.asImageBitmap(), contentDescription = label, contentScale = ContentScale.Fit, modifier = Modifier.fillMaxWidth().weight(1f))
-                                else Box(Modifier.fillMaxWidth().weight(1f), contentAlignment = Alignment.Center) { Text("Page unavailable") }
+                            ElevatedCard(Modifier.weight(1f).fillMaxHeight()) {
+                                Text(label, modifier = Modifier.padding(horizontal = 6.dp, vertical = 8.dp), fontWeight = FontWeight.SemiBold, style = MaterialTheme.typography.labelLarge)
+                                if (bitmap != null) {
+                                    var localZoom by remember(label) { mutableFloatStateOf(1f) }
+                                    var localPanX by remember(label) { mutableFloatStateOf(0f) }
+                                    var localPanY by remember(label) { mutableFloatStateOf(0f) }
+                                    val transformState = rememberTransformableState { zoomChange, panChange, _ ->
+                                        if (syncZoom) {
+                                            sharedZoom = (sharedZoom * zoomChange).coerceIn(1f, 5f)
+                                            sharedPanX += panChange.x
+                                            sharedPanY += panChange.y
+                                        } else {
+                                            localZoom = (localZoom * zoomChange).coerceIn(1f, 5f)
+                                            localPanX += panChange.x
+                                            localPanY += panChange.y
+                                        }
+                                    }
+                                    val scale = if (syncZoom) sharedZoom else localZoom
+                                    val panX = if (syncZoom) sharedPanX else localPanX
+                                    val panY = if (syncZoom) sharedPanY else localPanY
+                                    Box(Modifier.fillMaxWidth().weight(1f).clipToBounds().transformable(transformState)) {
+                                        Image(bitmap.asImageBitmap(), contentDescription = "$label PDF page", contentScale = ContentScale.Fit,
+                                            modifier = Modifier.fillMaxSize().graphicsLayer(scaleX = scale, scaleY = scale, translationX = panX, translationY = panY))
+                                    }
+                                } else Box(Modifier.fillMaxWidth().weight(1f), contentAlignment = Alignment.Center) { Text("Page unavailable") }
                             }
                         }
                     }
-                    Text("Page navigation is shared between both documents.", style = MaterialTheme.typography.bodySmall)
+                    Text("Page navigation is shared. Zoom can be synchronized or independent.", style = MaterialTheme.typography.bodySmall)
                 } else {
                     val bitmap = if (previewLayout == "Original") previewBitmaps.first else previewBitmaps.second
                     ElevatedCard(Modifier.weight(1f).fillMaxWidth()) {
