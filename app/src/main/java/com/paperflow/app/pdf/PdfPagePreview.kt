@@ -4,6 +4,7 @@ import android.graphics.Bitmap
 import android.graphics.pdf.PdfRenderer
 import android.net.Uri
 import android.os.ParcelFileDescriptor
+import android.widget.Toast
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.Image
@@ -134,7 +135,16 @@ fun PdfPagePreview(uri: Uri, title: String, onBack: () -> Unit = {}) {
     if (showNoteDialog) AlertDialog(
         onDismissRequest = { showNoteDialog = false; noteText = "" }, title = { Text("Add a note to page $currentPage") },
         text = { OutlinedTextField(value = noteText, onValueChange = { noteText = it }, label = { Text("Your note") }, placeholder = { Text("Capture an important thought…") }) },
-        confirmButton = { TextButton(onClick = { if (noteText.isNotBlank()) { annotationStore.addNote(uri.toString(), currentPage - 1, noteText.trim()); notes = annotationStore.getForDocument(uri.toString()) }; showNoteDialog = false; noteText = "" }) { Text("Save note") } },
+        confirmButton = { TextButton(onClick = {
+            if (noteText.isNotBlank()) {
+                val saved = annotationStore.addNote(uri.toString(), currentPage - 1, noteText.trim())
+                if (saved) {
+                    notes = annotationStore.getForDocument(uri.toString())
+                    Toast.makeText(context, "Note saved", Toast.LENGTH_SHORT).show()
+                } else Toast.makeText(context, "Could not save note. Please try again.", Toast.LENGTH_LONG).show()
+            }
+            showNoteDialog = false; noteText = ""
+        }) { Text("Save note") } },
         dismissButton = { TextButton(onClick = { showNoteDialog = false; noteText = "" }) { Text("Cancel") } }
     )
 
