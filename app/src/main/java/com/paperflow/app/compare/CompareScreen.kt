@@ -4,6 +4,9 @@ import android.net.Uri
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import android.graphics.Bitmap
+import android.graphics.Canvas
+import android.graphics.Paint
+import android.graphics.RectF
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.gestures.rememberTransformableState
 import androidx.compose.foundation.gestures.transformable
@@ -42,6 +45,7 @@ import androidx.compose.ui.unit.dp
 import com.tom_roush.pdfbox.android.PDFBoxResourceLoader
 import com.tom_roush.pdfbox.pdmodel.PDDocument
 import com.tom_roush.pdfbox.text.PDFTextStripper
+import com.tom_roush.pdfbox.text.TextPosition
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
@@ -165,7 +169,7 @@ fun CompareScreen(modifier: Modifier = Modifier, onBack: () -> Unit = {}) {
                 val maxPage = maxOf(0, results.maxOfOrNull { it.page } ?: 0)
                 LaunchedEffect(firstUri, secondUri, previewPage) {
                     val a = firstUri; val b = secondUri
-                    if (a != null && b != null) previewBitmaps = withContext(Dispatchers.IO) { renderPair(context, a, b, previewPage) }
+                    if (a != null && b != null) previewBitmaps = withContext(Dispatchers.IO) { renderPair(context, a, b, previewPage, results) }
                 }
                 Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.fillMaxWidth()) {
                     IconButton(onClick = { previewPage = (previewPage - 1).coerceAtLeast(0) }, enabled = previewPage > 0) { Icon(Icons.Default.ChevronLeft, "Previous page") }
@@ -381,16 +385,72 @@ private fun safeSnippet(page: PageText?): String {
     return normalize(page.text).take(420).ifBlank { "No selectable text found on this page." }
 }
 
-private fun renderPair(context: android.content.Context, first: Uri, second: Uri, index: Int): Pair<Bitmap?, Bitmap?> {
-    fun render(uri: Uri): Bitmap? = runCatching {
-        context.contentResolver.openInputStream(uri)?.use { input ->
-            PDDocument.load(input).use { doc ->
-                if (index >= doc.numberOfPages) null else PDFRenderer(doc).renderImage(index, 0.7f)
-            }
-        }
-    }.getOrNull()
-    return render(first) to render(second)
+private fun renderPair(
+    context: android.content.Context,
+    first: Uri,
+    second: Uri,
+    index: Int,
+    changes: List<PageDifference>
+): Pair<Bitmap?, Bitmap?> {
+    return renderHighlightedPage(context, first, index, changes, revised = false) to
+        renderHighlightedPage(context, second, index, changes, revised = true)
 }
+
+private fun renderHighlightedPage(
+    context: android.content.Context,
+    uri: Uri,
+    pageIndex: Int,
+    changes: List<PageDifference>,
+    revised: Boolean
+): Bitmap? = runCatching {
+    context.contentResolver.openInputStream(uri)?.use { input ->
+        PDDocument.load(input).use { document ->
+            if (pageIndex !in 0 until document.numberOfPages) return@use null
+            val pageNumber = pageIndex + 1
+            val targets = changes.filter { it.page == pageNumber }.flatMap { change ->
+                when {
+                    change.kind.startsWith("MODIFIED") -> {
+                        val before = Regex("(?m)^Before: (.*)$").find(change.excerpt)?.groupValues?.getOrNull(1).orEmpty()
+                        val after = Regex("(?m)^After: (.*)$").find(change.excerpt)?.groupValues?.getOrNull(1).orEmpty()
+                        listOf(if (revised) after else before)
+                    }
+                    change.kind.startsWith("ADDED") && revised -> listOf(change.excerpt.substringAfterLast("\\n"))
+                    change.kind.startsWith("REMOVED") && !revised -> listOf(change.excerpt.substringAfterLast("\\n"))
+                    else -> emptyList()
+                }
+            }.map(::highlightNormalize).filter { it.isNotBlank() }.toSet()
+
+            val bitmap = PDFRenderer(document).renderImage(pageIndex, 1f)
+            if (targets.isEmpty()) return@use bitmap
+            val pageWidth = document.getPage(pageIndex).mediaBox.width.coerceAtLeast(1f)
+            val scale = bitmap.width.toFloat() / pageWidth
+            val paint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+                color = if (revised) android.graphics.Color.argb(105, 38, 190, 105)
+                        else android.graphics.Color.argb(105, 230, 65, 65)
+                style = Paint.Style.FILL
+            }
+            val stripper = object : PDFTextStripper() {
+                override fun writeString(text: String, positions: MutableList<TextPosition>) {
+                    if (highlightNormalize(text) in targets && positions.isNotEmpty()) {
+                        val left = positions.minOf { it.xDirAdj } * scale
+                        val top = positions.minOf { it.yDirAdj } * scale
+                        val right = positions.maxOf { it.xDirAdj + it.widthDirAdj } * scale
+                        val bottom = positions.maxOf { it.yDirAdj + it.heightDir } * scale
+                        Canvas(bitmap).drawRoundRect(RectF(left, top, right, bottom), 3f, 3f, paint)
+                    }
+                    super.writeString(text, positions)
+                }
+            }
+            stripper.startPage = pageNumber
+            stripper.endPage = pageNumber
+            stripper.getText(document)
+            bitmap
+        }
+    }
+}.getOrNull()
+
+private fun highlightNormalize(value: String): String =
+    value.replace(Regex("\\s+"), " ").trim().lowercase()
 
 private fun createChangeReport(firstName: String, secondName: String, changes: List<PageDifference>): ByteArray {
     PDDocument().use { doc ->
