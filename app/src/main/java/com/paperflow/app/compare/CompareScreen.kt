@@ -3,6 +3,20 @@ package com.paperflow.app.compare
 import android.net.Uri
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
+import android.graphics.Bitmap
+import androidx.compose.foundation.Image
+import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.ui.graphics.asImageBitmap
+import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.material.icons.filled.Download
+import androidx.compose.material.icons.filled.ChevronLeft
+import androidx.compose.material.icons.filled.ChevronRight
+import com.tom_roush.pdfbox.pdmodel.PDPage
+import com.tom_roush.pdfbox.pdmodel.PDPageContentStream
+import com.tom_roush.pdfbox.pdmodel.common.PDRectangle
+import com.tom_roush.pdfbox.pdmodel.font.PDType1Font
+import com.tom_roush.pdfbox.rendering.PDFRenderer
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
@@ -37,6 +51,18 @@ fun CompareScreen(modifier: Modifier = Modifier) {
     var differences by remember { mutableStateOf<List<PageDifference>?>(null) }
     var error by remember { mutableStateOf<String?>(null) }
     var comparing by remember { mutableStateOf(false) }
+    var compareView by remember { mutableStateOf("Differences") }
+    var previewPage by remember { mutableIntStateOf(0) }
+    var previewBitmaps by remember { mutableStateOf<Pair<Bitmap?, Bitmap?>>(null to null) }
+    val reportLauncher = rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("application/pdf")) { uri ->
+        if (uri != null) scope.launch {
+            runCatching {
+                val bytes = withContext(Dispatchers.IO) { createChangeReport(firstName, secondName, differences.orEmpty()) }
+                context.contentResolver.openOutputStream(uri)?.use { it.write(bytes) } ?: error("Could not create report file.")
+            }.onSuccess { android.widget.Toast.makeText(context, "Change report saved", android.widget.Toast.LENGTH_SHORT).show() }
+             .onFailure { android.widget.Toast.makeText(context, it.message ?: "Could not save report", android.widget.Toast.LENGTH_LONG).show() }
+        }
+    }
 
     val firstPicker = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
         if (uri != null) {
