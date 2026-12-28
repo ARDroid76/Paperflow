@@ -79,20 +79,32 @@ private fun PaperFlowApp() {
             Scaffold(
                 containerColor = MaterialTheme.colorScheme.background,
                 topBar = {
-                    TopAppBar(
-                        title = {
-                            Row(verticalAlignment = Alignment.CenterVertically) {
-                                Icon(Icons.Default.AutoStories, null, tint = MaterialTheme.colorScheme.primary)
-                                Spacer(Modifier.width(10.dp))
-                                Text("PaperFlow", fontWeight = FontWeight.Bold)
-                            }
-                        },
-                        actions = {
-                            IconButton(onClick = { picker.launch(arrayOf("application/pdf")) }) { Icon(Icons.Default.Search, "Find or open PDF") }
-                            IconButton(onClick = { picker.launch(arrayOf("application/pdf")) }) { Icon(Icons.Default.Add, "Import PDF") }
-                        },
-                        colors = TopAppBarDefaults.topAppBarColors(containerColor = MaterialTheme.colorScheme.background)
-                    )
+                    if (activeTab == "Compare") {
+                        TopAppBar(
+                            title = { Text("Compare PDFs", fontWeight = FontWeight.Bold) },
+                            navigationIcon = {
+                                IconButton(onClick = { activeTab = "Home" }) {
+                                    Icon(Icons.Default.ArrowBack, contentDescription = "Back to Home")
+                                }
+                            },
+                            colors = TopAppBarDefaults.topAppBarColors(containerColor = MaterialTheme.colorScheme.background)
+                        )
+                    } else {
+                        TopAppBar(
+                            title = {
+                                Row(verticalAlignment = Alignment.CenterVertically) {
+                                    Icon(Icons.Default.AutoStories, null, tint = MaterialTheme.colorScheme.primary)
+                                    Spacer(Modifier.width(10.dp))
+                                    Text("PaperFlow", fontWeight = FontWeight.Bold)
+                                }
+                            },
+                            actions = {
+                                IconButton(onClick = { picker.launch(arrayOf("application/pdf")) }) { Icon(Icons.Default.Search, "Find or open PDF") }
+                                IconButton(onClick = { picker.launch(arrayOf("application/pdf")) }) { Icon(Icons.Default.Add, "Import PDF") }
+                            },
+                            colors = TopAppBarDefaults.topAppBarColors(containerColor = MaterialTheme.colorScheme.background)
+                        )
+                    }
                 },
                 bottomBar = {
                     NavigationBar(containerColor = MaterialTheme.colorScheme.surface) {
