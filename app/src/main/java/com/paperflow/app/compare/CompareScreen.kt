@@ -127,6 +127,35 @@ fun CompareScreen(modifier: Modifier = Modifier) {
             Spacer(Modifier.height(18.dp))
             val changedPages = results.map { it.page }.distinct().size
             Text(if (results.isEmpty()) "No text differences found" else "$changedPages page${if (changedPages == 1) "" else "s"} with changes · ${results.size} change${if (results.size == 1) "" else "s"}", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
+            Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.fillMaxWidth()) {
+                FilterChip(selected = compareView == "Differences", onClick = { compareView = "Differences" }, label = { Text("Differences") })
+                Spacer(Modifier.width(6.dp))
+                FilterChip(selected = compareView == "Side by side", onClick = { compareView = "Side by side" }, label = { Text("Side by side") })
+                Spacer(Modifier.weight(1f))
+                FilledTonalButton(onClick = { reportLauncher.launch("PaperFlow-change-report.pdf") }, enabled = results.isNotEmpty()) { Icon(Icons.Default.Download, null); Text("Export") }
+            }
+            if (compareView == "Side by side") {
+                val maxPage = maxOf(0, results.maxOfOrNull { it.page } ?: 0)
+                LaunchedEffect(firstUri, secondUri, previewPage) {
+                    val a = firstUri; val b = secondUri
+                    if (a != null && b != null) previewBitmaps = withContext(Dispatchers.IO) { renderPair(context, a, b, previewPage) }
+                }
+                Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.fillMaxWidth()) {
+                    IconButton(onClick = { previewPage = (previewPage - 1).coerceAtLeast(0) }, enabled = previewPage > 0) { Icon(Icons.Default.ChevronLeft, "Previous page") }
+                    Text("Page " + (previewPage + 1), modifier = Modifier.weight(1f), textAlign = TextAlign.Center)
+                    IconButton(onClick = { previewPage = (previewPage + 1).coerceAtMost(maxPage) }, enabled = previewPage < maxPage) { Icon(Icons.Default.ChevronRight, "Next page") }
+                }
+                Row(Modifier.weight(1f).fillMaxWidth().horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    listOf("Original" to previewBitmaps.first, "Revised" to previewBitmaps.second).forEach { (label, bitmap) ->
+                        ElevatedCard(Modifier.width(250.dp).fillMaxHeight()) {
+                            Text(label, modifier = Modifier.padding(8.dp), fontWeight = FontWeight.SemiBold)
+                            if (bitmap != null) Image(bitmap.asImageBitmap(), contentDescription = label, modifier = Modifier.fillMaxWidth().weight(1f))
+                            else Box(Modifier.fillMaxWidth().weight(1f), contentAlignment = Alignment.Center) { Text("Page unavailable") }
+                        }
+                    }
+                }
+                Text("Swipe horizontally to view both documents. Page navigation stays synchronized.", style = MaterialTheme.typography.bodySmall)
+            } else {
             if (results.any { it.kind == "TEXT EXTRACTION UNRELIABLE" }) {
                 Text("Some pages could not be read reliably as text. They may be scanned or use unsupported font encoding. Those pages are flagged for visual review.", color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodySmall)
             }
@@ -149,6 +178,7 @@ fun CompareScreen(modifier: Modifier = Modifier) {
                         }
                     }
                 }
+            }
             }
         }
         if (firstUri == null && secondUri == null) {
