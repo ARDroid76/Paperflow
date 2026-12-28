@@ -73,23 +73,17 @@ private fun PaperFlowApp() {
     )
 
     MaterialTheme(colorScheme = scheme) {
-        if (activeTab == "Reader" && selectedPdf != null) {
-            PdfPagePreview(selectedPdf!!, selectedName, onBack = { activeTab = "Home" })
-        } else {
-            Scaffold(
-                containerColor = MaterialTheme.colorScheme.background,
-                topBar = {
-                    if (activeTab == "Compare") {
-                        TopAppBar(
-                            title = { Text("Compare PDFs", fontWeight = FontWeight.Bold) },
-                            navigationIcon = {
-                                IconButton(onClick = { activeTab = "Home" }) {
-                                    Icon(Icons.Default.ArrowBack, contentDescription = "Back to Home")
-                                }
-                            },
-                            colors = TopAppBarDefaults.topAppBarColors(containerColor = MaterialTheme.colorScheme.background)
-                        )
-                    } else {
+        when {
+            activeTab == "Reader" && selectedPdf != null -> {
+                PdfPagePreview(selectedPdf!!, selectedName, onBack = { activeTab = "Home" })
+            }
+            activeTab == "Compare" -> {
+                CompareScreen(onBack = { activeTab = "Home" })
+            }
+            else -> {
+                Scaffold(
+                    containerColor = MaterialTheme.colorScheme.background,
+                    topBar = {
                         TopAppBar(
                             title = {
                                 Row(verticalAlignment = Alignment.CenterVertically) {
@@ -104,26 +98,25 @@ private fun PaperFlowApp() {
                             },
                             colors = TopAppBarDefaults.topAppBarColors(containerColor = MaterialTheme.colorScheme.background)
                         )
-                    }
-                },
-                bottomBar = {
-                    NavigationBar(containerColor = MaterialTheme.colorScheme.surface) {
-                        val tabs = listOf(Triple("Home", Icons.Default.Home, "Home"), Triple("Compare", Icons.Default.CompareArrows, "Compare"), Triple("AI", Icons.Default.AutoAwesome, "AI"), Triple("Library", Icons.Default.Folder, "Library"))
-                        tabs.forEach { (label, icon, key) ->
-                            NavigationBarItem(selected = activeTab == key, onClick = { activeTab = key }, icon = { Icon(icon, null) }, label = { Text(label) })
+                    },
+                    bottomBar = {
+                        NavigationBar(containerColor = MaterialTheme.colorScheme.surface) {
+                            val tabs = listOf(Triple("Home", Icons.Default.Home, "Home"), Triple("Compare", Icons.Default.CompareArrows, "Compare"), Triple("AI", Icons.Default.AutoAwesome, "AI"), Triple("Library", Icons.Default.Folder, "Library"))
+                            tabs.forEach { (label, icon, key) ->
+                                NavigationBarItem(selected = activeTab == key, onClick = { activeTab = key }, icon = { Icon(icon, null) }, label = { Text(label) })
+                            }
                         }
                     }
-                }
-            ) { padding ->
-                when (activeTab) {
-                    "Compare" -> CompareScreen(Modifier.padding(padding))
-                    "AI" -> FeatureScreen("Your AI reading assistant", "AI tools will be optional. Choose a document when you are ready to summarise it or ask questions.", "Open a PDF") { picker.launch(arrayOf("application/pdf")) }
-                    else -> HomeScreen(
-                        modifier = Modifier.padding(padding), recent = recent, filter = homeFilter,
-                        onFilter = { homeFilter = it }, onImport = { picker.launch(arrayOf("application/pdf")) },
-                        onOpen = { item -> selectedPdf = Uri.parse(item.uri); selectedName = item.name; recent = rememberRecent(recent, item.uri, item.name); saveRecent(prefs, recent); activeTab = "Reader" },
-                        onStar = { item -> recent = recent.map { if (it.uri == item.uri) it.copy(starred = !it.starred) else it }; saveRecent(prefs, recent) }
-                    )
+                ) { padding ->
+                    when (activeTab) {
+                        "AI" -> FeatureScreen("Your AI reading assistant", "AI tools will be optional. Choose a document when you are ready to summarise it or ask questions.", "Open a PDF") { picker.launch(arrayOf("application/pdf")) }
+                        else -> HomeScreen(
+                            modifier = Modifier.padding(padding), recent = recent, filter = homeFilter,
+                            onFilter = { homeFilter = it }, onImport = { picker.launch(arrayOf("application/pdf")) },
+                            onOpen = { item -> selectedPdf = Uri.parse(item.uri); selectedName = item.name; recent = rememberRecent(recent, item.uri, item.name); saveRecent(prefs, recent); activeTab = "Reader" },
+                            onStar = { item -> recent = recent.map { if (it.uri == item.uri) it.copy(starred = !it.starred) else it }; saveRecent(prefs, recent) }
+                        )
+                    }
                 }
             }
         }
